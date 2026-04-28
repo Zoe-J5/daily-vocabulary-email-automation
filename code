@@ -1,0 +1,79 @@
+const SHEET_NAME = "Oxford Vocabulary";
+const YOUR_EMAIL = "Email address";
+const GEMINI_API_KEY = "AIzxxxxx--";
+
+function sendDailyVocab() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
+  const data = sheet.getDataRange().getValues();
+
+  const filtered = data.slice(1).filter(row => {
+    const level = row[1].toString().toLowerCase();
+    return ["b1","b2","c1","c2"].includes(level);
+  });
+
+  const shuffled = filtered.sort(() => Math.random() - 0.5);
+  const selected = shuffled.slice(0, 10);
+  const wordList = selected.map(r => `${r[0]} (${r[1].toUpperCase()}, ${r[2]})`).join("\n");
+
+  const prompt = `You are an English vocabulary teacher. Output only the word entries, no introduction, no greeting, no closing remarks. For each of the following 10 words, provide a structured entry. Always use the most common and practical meaning of the word. Use exactly this format:
+
+WORD (LEVEL, POS)
+[Meaning]：Chinese meaning here
+[Example]：One natural example sentence in a professional/workplace context
+[Notes]：Write 3-4 sentences in Traditional Chinese covering: (1) when and with whom to use this word, whether it is formal or casual, (2) common collocations or phrases using this word, (3) any words it is easily confused with or subtle differences to note
+
+Words:
+${wordList}`;
+
+
+  const url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + GEMINI_API_KEY;
+
+  const response = UrlFetchApp.fetch(url, {
+    method: "post",
+    contentType: "application/json",
+    muteHttpExceptions: true,
+    payload: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }]
+    })
+  });
+
+  const responseCode = response.getResponseCode();
+  if (responseCode !== 200) {
+    Logger.log("❌" + responseCode);
+    Logger.log("response:" + response.getContentText());
+    return;
+  }
+
+  const result = JSON.parse(response.getContentText());
+  const content = result.candidates[0].content.parts[0].text;
+
+  const today = new Date().toLocaleDateString("en-AU", {
+    weekday: "long", year: "numeric", month: "long", day: "numeric"
+  });
+
+  GmailApp.sendEmail(
+    YOUR_EMAIL,
+    "Daily Vocab — " + today,
+    "",
+    {
+      htmlBody: "<div style='font-family:Arial,sans-serif;max-width:600px;margin:auto;padding:20px;'>"
+  + "<h2 style='color:#4A90D9;'>Your Daily 10 Words</h2>"
+  + "<p style='color:#888;'>" + today + "</p>"
+  + "<hr style='margin-bottom:20px;'/>"
+  + content.split(/\n\n+/).map(entry => {
+      const lines = entry.trim().split("\n");
+      if (!lines[0]) return "";
+      const title = "<p style='font-size:16px;font-weight:bold;margin:0 0 4px;color:#222;'>" + lines[0] + "</p>";
+      const rest = lines.slice(1).map(l =>
+        "<p style='font-size:14px;margin:8px 0;color:#444;'>" + l + "</p>"
+      ).join("");
+      return "<div style='margin-bottom:20px;padding:12px;background:#f9f9f9;border-left:3px solid #4A90D9;border-radius:4px;'>" + title + rest + "</div>";
+    }).join("")
+  + "<hr/>"
+  + "<p style='color:#aaa;font-size:12px;'>Keep it up!</p>"
+  + "</div>"
+    }
+  );
+
+  Logger.log("Email sent!");
+}
